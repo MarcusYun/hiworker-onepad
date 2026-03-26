@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>HiWorker OnePad</title>
+  <style>
+    *, *::before, *::after {
+      margin: 0; padding: 0; box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      user-select: none;
+    }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: #0A0F2E;
+      font-family: system-ui, -apple-system, sans-serif;
+      touch-action: manipulation;
+    }
+    #app {
+      width: 100vw; height: 100vh;
+      display: flex; flex-direction: column;
+    }
+
+    /* ── 1. 국기 스트립 ── */
+    #flagStrip {
+      height: 70px;
+      background: linear-gradient(180deg, #1A2A6C 0%, #12204A 100%);
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      padding: 0 4px;
+    }
+    .flag-btn {
+      flex: 1; height: 56px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px;
+      border-radius: 10px; margin: 0 2px;
+      cursor: pointer;
+      transition: background 0.12s, transform 0.1s;
+    }
+    .flag-btn:active { transform: scale(0.80); }
+    .flag-btn.selected {
+      background: rgba(61,90,254,0.55);
+      box-shadow: 0 0 0 2px #3D5AFE, 0 4px 16px rgba(61,90,254,0.35);
+    }
+
+    /* ── 2. 대화 텍스트 영역 ── */
+    #convArea {
+      flex: 1; display: flex; min-height: 0;
+    }
+    .conv-half {
+      flex: 1; display: flex;
+      align-items: center; justify-content: center;
+      padding: 28px 20px; overflow: hidden;
+      transition: background 0.2s;
+      position: relative;
+    }
+    #leftHalf  { background: #FFFFFF; }
+    #rightHalf { background: #FFF0F4; }
+
+    .conv-half.listening::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: rgba(61,90,254,0.07);
+      animation: pulse 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes pulse { from{opacity:0} to{opacity:1} }
+
+    .conv-text {
+      font-size: clamp(22px, 3.5vw, 42px);
+      line-height: 1.55; text-align: center; font-weight: 600;
+      word-break: keep-all; overflow-wrap: break-word;
+    }
+    #leftText  { color: #0D1B4B; }
+    #rightText { color: #5B001A; }
+    .hint { font-weight:400 !important; color:rgba(0,0,0,0.22) !important;
+            font-size: clamp(16px,2vw,20px) !important; }
+
+    .conv-divider { width:1px; background:#DCDFE5; flex-shrink:0; }
+
+    /* ── 3. 마이크 버튼 ── */
+    #micArea {
+      height: 110px; display: flex; flex-shrink: 0;
+    }
+    .mic-btn {
+      flex: 1; display: flex; align-items: center;
+      justify-content: center; gap: 14px;
+      cursor: pointer; touch-action: manipulation;
+      padding: 0 20px;
+      transition: filter 0.12s;
+    }
+    #leftMic  { background: linear-gradient(135deg,#1976D2,#1250A2); }
+    #rightMic { background: linear-gradient(135deg,#C62828,#8A1010); }
+    .mic-btn.recording { filter: brightness(0.72); }
+    .mic-btn:active    { filter: brightness(0.65); }
+
+    .mic-icon { font-size: 38px; flex-shrink: 0; }
+    .mic-btn.recording .mic-icon {
+      animation: micPulse 0.5s ease-in-out infinite alternate;
+    }
+    @keyframes micPulse {
+      from { transform:scale(1); }
+      to   { transform:scale(1.35); }
+    }
+    .mic-labels { display:flex; flex-direction:column; }
+    .mic-lang { font-size: clamp(14px,2vw,21px); font-weight:700; color:#FFF; }
+    .mic-hint { font-size: clamp(11px,1.3vw,14px); color:rgba(255,255,255,0.70); margin-top:3px; }
+    .mic-divider { width:1px; background:rgba(255,255,255,0.15); flex-shrink:0; }
+
+    /* ── 4. 오버레이 ── */
+    #overlay {
+      position:fixed; inset:0;
+      background:rgba(0,0,0,0.42);
+      display:flex; align-items:center; justify-content:center;
+      z-index:100; opacity:0; pointer-events:none;
+      transition: opacity 0.18s;
+    }
+    #overlay.show { opacity:1; pointer-events:auto; }
+    .status-card {
+      background:rgba(10,15,46,0.93);
+      border:1px solid rgba(255,255,255,0.12);
+      color:#FFF; padding:16px 40px;
+      border-radius:50px;
+      font-size: clamp(16px,2.5vw,22px); font-weight:600;
+      max-width:80vw; text-align:center;
+    }
+
+    /* ── 5. 토스트 ── */
+    #toast {
+      position:fixed; bottom:130px; left:50%;
+      transform:translateX(-50%) translateY(8px);
+      background:rgba(10,15,46,0.9); color:#FF8A80;
+      padding:12px 28px; border-radius:32px;
+      font-size: clamp(13px,1.8vw,16px);
+      white-space:nowrap; pointer-events:none; z-index:200;
+      opacity:0; transition: opacity 0.22s, transform 0.22s;
+    }
+    #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="flagStrip"></div>
+  <div id="convArea">
+    <div class="conv-half" id="leftHalf">
+      <p class="conv-text hint" id="leftText">터치하고<br>한국어로 말하세요</p>
+    </div>
+    <div class="conv-divider"></div>
+    <div class="conv-half" id="rightHalf">
+      <p class="conv-text hint" id="rightText">터치하고<br>외국어로 말하세요</p>
+    </div>
+  </div>
+  <div id="micArea">
+    <div class="mic-btn" id="leftMic">
+      <span class="mic-icon">🎤</span>
+      <div class="mic-labels">
+        <span class="mic-lang">한국어</span>
+        <span class="mic-hint">터치해서 말하세요</span>
+      </div>
+    </div>
+    <div class="mic-divider"></div>
+    <div class="mic-btn" id="rightMic">
+      <span class="mic-icon">🎤</span>
+      <div class="mic-labels">
+        <span class="mic-lang" id="rLang">English</span>
+        <span class="mic-hint" id="rHint">Tap &amp; Speak</span>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="overlay"><div class="status-card" id="statusMsg">🎤 듣는 중...</div></div>
+<div id="toast"></div>
+
+<script>
+/* ══════════════════════════════════════════════════════════
+   언어 데이터
+══════════════════════════════════════════════════════════ */
+const LANGS = [
+  {code:'ko',    bcp:'ko-KR', tCode:'ko', name:'한국어',          hint:'터치해서 말하세요'},
+  {code:'en',    bcp:'en-US', tCode:'en', name:'English',         hint:'Tap & Speak'},
+  {code:'zh',    bcp:'zh-CN', tCode:'zh', name:'中文',            hint:'触摸说话'},
+  {code:'ja',    bcp:'ja-JP', tCode:'ja', name:'日本語',          hint:'タップして話す'},
+  {code:'th',    bcp:'th-TH', tCode:'th', name:'ภาษาไทย',        hint:'แตะแล้วพูดได้เลย'},
+  {code:'vi',    bcp:'vi-VN', tCode:'vi', name:'Tiếng Việt',     hint:'Nhấn để nói'},
+  {code:'id',    bcp:'id-ID', tCode:'id', name:'Indonesia',       hint:'Ketuk & Bicara'},
+  {code:'mn',    bcp:'mn-MN', tCode:'mn', name:'Монгол',         hint:'Дарж ярина уу'},
+  {code:'ru',    bcp:'ru-RU', tCode:'ru', name:'Русский',        hint:'Нажмите и говорите'},
+  {code:'en-GB', bcp:'en-GB', tCode:'en', name:'English (UK)',   hint:'Tap & Speak'},
+];
+
+// 이모지 플래그 (코드 기반 생성)
+const FLAGS = {
+  'ko':'🇰🇷','en':'🇺🇸','zh':'🇨🇳','ja':'🇯🇵','th':'🇹🇭',
+  'vi':'🇻🇳','id':'🇮🇩','mn':'🇲🇳','ru':'🇷🇺','en-GB':'🇬🇧'
+};
+
+const KO   = LANGS[0];
+let sel    = LANGS[1];   // 기본: 영어
+let busy   = false;
+
+// ── DOM ────────────────────────────────────────────────────
+const $id = id => document.getElementById(id);
+const flagStrip = $id('flagStrip');
+const leftHalf  = $id('leftHalf');
+const rightHalf = $id('rightHalf');
+const leftText  = $id('leftText');
+const rightText = $id('rightText');
+const leftMic   = $id('leftMic');
+const rightMic  = $id('rightMic');
+const overlay   = $id('overlay');
+const statusMsg = $id('statusMsg');
+const toast     = $id('toast');
+
+// ── Android 브릿지 감지 ────────────────────────────────────
+// true = 안드로이드 앱 내부 (네이티브 STT/TTS 사용)
+// false = 일반 브라우저 (Web Speech API 사용)
+const IS_ANDROID = typeof window.Android !== 'undefined';
+
+/* ══════════════════════════════════════════════════════════
+   국기 스트립 생성
+══════════════════════════════════════════════════════════ */
+LANGS.forEach(lang => {
+  const btn = document.createElement('div');
+  btn.className = 'flag-btn';
+  btn.dataset.code = lang.code;
+  btn.textContent = FLAGS[lang.code] || '';
+  btn.addEventListener('pointerup', () => pickLang(lang));
+  flagStrip.appendChild(btn);
+});
+
+function pickLang(lang) {
+  sel = lang;
+  flagStrip.querySelectorAll('.flag-btn').forEach(b =>
+    b.classList.toggle('selected', b.dataset.code === lang.code)
+  );
+  $id('rLang').textContent = lang.name;
+  $id('rHint').textContent = lang.hint;
+  resetText('left');
+  resetText('right');
+  if (IS_ANDROID) window.Android.stopTTS();
+  else if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
+pickLang(LANGS[1]); // 기본: 영어
+
+/* ══════════════════════════════════════════════════════════
+   텍스트 헬퍼
+══════════════════════════════════════════════════════════ */
+function resetText(side) {
+  const el = side==='left' ? leftText : rightText;
+  el.className = 'conv-text hint';
+  el.innerHTML = side==='left' ? '터치하고<br>한국어로 말하세요' : '터치하고<br>외국어로 말하세요';
+}
+function setBodyText(side, text) {
+  const el = side==='left' ? leftText : rightText;
+  el.className = 'conv-text';
+  el.textContent = text;
+}
+function setLoading(side) {
+  const el = side==='left' ? leftText : rightText;
+  el.className = 'conv-text hint';
+  el.textContent = '번역 중...';
+}
+
+/* ══════════════════════════════════════════════════════════
+   마이크 버튼 이벤트 (탭 한 번 → 녹음 시작, 인식 후 자동 종료)
+══════════════════════════════════════════════════════════ */
+function attachMic(btn, side) {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    startRecord(side);
+  });
+}
+attachMic(leftMic,  'left');
+attachMic(rightMic, 'right');
+
+/* ══════════════════════════════════════════════════════════
+   STT 시작
+══════════════════════════════════════════════════════════ */
+function startRecord(side) {
+  if (busy) return;
+  busy = true;
+
+  const lang = side==='left' ? KO : sel;
+  const btn  = side==='left' ? leftMic  : rightMic;
+  const half = side==='left' ? leftHalf : rightHalf;
+
+  btn.classList.add('recording');
+  half.classList.add('listening');
+  showOverlay(`🎤 ${lang.name}로 말하세요...`);
+
+  if (IS_ANDROID) {
+    // ── 네이티브 Android STT ─────────────────────────────
+    window.Android.startSTT(lang.bcp);
+
+  } else {
+    // ── 브라우저 Web Speech API (테스트용 폴백) ───────────
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      showToast('⚠️ Chrome 브라우저 또는 앱이 필요합니다.');
+      resetRecordUI(side); busy=false; return;
+    }
+    const recog = new SR();
+    recog.lang = lang.bcp;
+    recog.interimResults = false;
+    recog.maxAlternatives = 1;
+    recog.onresult = ev => {
+      window.onSTTResult(ev.results[0][0].transcript);
+    };
+    recog.onerror = ev => {
+      if(ev.error!=='no-speech' && ev.error!=='aborted')
+        window.onSTTError(ev.error);
+      else { resetRecordUI(side); busy=false; hideOverlay(); }
+    };
+    recog.start();
+    window._currentRecog = recog;
+  }
+
+  // ── STT 결과 콜백 (Android Java에서 evaluateJavascript로 호출) ──
+  window.onSTTResult = async function(spokenText) {
+    resetRecordUI(side);
+    setBodyText(side, spokenText);
+    setLoading(side==='left' ? 'right' : 'left');
+    showOverlay('⏳ 번역 중...');
+
+    try {
+      const src    = side==='left' ? KO.tCode  : sel.tCode;
+      const tgt    = side==='left' ? sel.tCode  : KO.tCode;
+      const tgtBcp = side==='left' ? sel.bcp    : KO.bcp;
+      const result = await doTranslate(spokenText, src, tgt);
+
+      setBodyText(side==='left' ? 'right' : 'left', result);
+      hideOverlay();
+      speakOut(result, tgtBcp);
+    } catch(e) {
+      hideOverlay();
+      resetText(side==='left' ? 'right' : 'left');
+      showToast('🚫 번역 실패: ' + e.message);
+    } finally {
+      busy = false;
+    }
+  };
+
+  // ── STT 오류 콜백 ──
+  window.onSTTError = function(err) {
+    resetRecordUI(side);
+    hideOverlay();
+    busy = false;
+    const ignore = ['7','no-speech','aborted'];
+    if (!ignore.includes(String(err))) {
+      showToast('음성 인식 오류: ' + err);
+    }
+  };
+}
+
+function resetRecordUI(side) {
+  const btn  = side==='left' ? leftMic  : rightMic;
+  const half = side==='left' ? leftHalf : rightHalf;
+  btn.classList.remove('recording');
+  half.classList.remove('listening');
+}
+
+/* ══════════════════════════════════════════════════════════
+   번역 (Google Translate 무료 엔드포인트)
+══════════════════════════════════════════════════════════ */
+async function doTranslate(text, src, tgt) {
+  if (src === tgt) return text;
+  const url = `https://translate.googleapis.com/translate_a/single`
+            + `?client=gtx&sl=${src}&tl=${tgt}&dt=t&q=${encodeURIComponent(text)}`;
+  const res  = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return data[0].map(c => c[0]||'').join('');
+}
+
+/* ══════════════════════════════════════════════════════════
+   TTS
+══════════════════════════════════════════════════════════ */
+function speakOut(text, langBcp) {
+  if (IS_ANDROID) {
+    window.Android.speakTTS(text, langBcp);
+  } else if (window.speechSynthesis) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = langBcp; u.rate = 0.95; u.volume = 1.0;
+    const voices = speechSynthesis.getVoices();
+    const base = langBcp.split('-')[0];
+    const match = voices.find(v=>v.lang===langBcp) || voices.find(v=>v.lang.startsWith(base));
+    if (match) u.voice = match;
+    speechSynthesis.speak(u);
+  }
+}
+if (!IS_ANDROID && window.speechSynthesis)
+  speechSynthesis.onvoiceschanged = ()=>{};
+
+/* ══════════════════════════════════════════════════════════
+   오버레이 / 토스트
+══════════════════════════════════════════════════════════ */
+function showOverlay(msg) { statusMsg.textContent = msg; overlay.classList.add('show'); }
+function hideOverlay()    { overlay.classList.remove('show'); }
+
+let _tt;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(_tt);
+  _tt = setTimeout(()=>toast.classList.remove('show'), 3500);
+}
+
+/* ══════════════════════════════════════════════════════════
+   컨텍스트 메뉴 차단 (키오스크)
+══════════════════════════════════════════════════════════ */
+document.addEventListener('contextmenu', e => e.preventDefault());
+</script>
+</body>
+</html>
